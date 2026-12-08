@@ -205,7 +205,7 @@ export default class MainScreen {
   async addLogo() {
     if (!this.logoDom) return;
 
-    const texture = await loadTexture(imgLogo.src);    
+    const texture = await loadTexture(imgLogo.src);
     texture.minFilter = THREE.LinearFilter;
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.generateMipmaps = false;
@@ -267,7 +267,7 @@ export default class MainScreen {
   }
 
   async initModelSeraph() {
-    const glb = await loadGLB(modelSeraph, 'seraph');    
+    const glb = await loadGLB(modelSeraph, 'seraph');
     this.modelSeraph = glb;
 
     const box = new THREE.Box3().setFromObject(this.modelSeraph.scene);
@@ -292,7 +292,7 @@ export default class MainScreen {
     this.light2.layers.set(LAYER.SERAPH);
     this.scene.add(this.light2);
     this.scene.add(this.light2.target);
-    this.light2.target.position.copy(this.modelSeraph.scene.position);    
+    this.light2.target.position.copy(this.modelSeraph.scene.position);
   }
 
   initGallery() {
@@ -301,7 +301,7 @@ export default class MainScreen {
     const radius = 300;
 
     const geometry = new THREE.PlaneGeometry(itemSize, itemSize);
-    this.gallery = new THREE.Group();    
+    this.gallery = new THREE.Group();
 
     artUrls.forEach((url, i) => {
       loadTexture(url.src).then((texture) => {
@@ -336,14 +336,7 @@ export default class MainScreen {
     });
     this.psxModel.scene.traverse(function (child) {
       if (child.isMesh) {
-        // Check if the material exists and set the wireframe property to true
-        if (Array.isArray(child.material)) {
-          child.material.forEach(material => {
-            material = wireframeMaterial
-          });
-        } else if (child.material) {
-          child.material = wireframeMaterial;
-        }
+        child.material = wireframeMaterial;
         child.layers.set(LAYER.PSX)
       }
     })
@@ -457,7 +450,7 @@ export default class MainScreen {
         vertexShader: defaultVertex,
         fragmentShader: fxSceneMixShader
       })
-    );    
+    );
 
     const outputPass = new OutputPass();
     this.finalComposer = new EffectComposer(this.renderer);
