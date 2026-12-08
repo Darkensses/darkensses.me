@@ -374,44 +374,10 @@ export default class MainScreen {
     );
   }
 
-  initFX() {
-    // Device pixel ratio (already capped in initRenderer). EffectComposer sizes its own
-    // buffers at CSS size * pr, so anything we create by hand (depth RTs) or any shader
-    // that needs the size of one real texel (FXAA) must use `size * pr` to match.
-    // CGA and ASCII resolution uniforms stay in CSS px on purpose: they only use ratios,
-    // and their look is tied to CSS width.
-    const pr = this.renderer.getPixelRatio();
+  initLogoPsxFX(pr) {
     this.composer = new EffectComposer(this.renderer);
     this.composer.renderToScreen = false;
     const renderPass = new RenderPass(this.scene, this.camera);
-
-    this.asciiFxMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        u_time: { value: 0 },
-        u_texture: { value: null },
-        u_resolution: { value: new THREE.Vector4(this.sizes.width, this.sizes.height,1,1) },
-        u_cells: { value: 300 }
-      },
-      vertexShader: defaultVertex,
-      fragmentShader: asciiShader
-    });
-    this.asciiFxPass = new ShaderPass(this.asciiFxMaterial, 'u_texture');
-
-    this.asciiFxComposer = new EffectComposer(this.renderer);
-    this.asciiFxComposer.renderToScreen = false;
-    this.asciiFxComposer.addPass(renderPass);
-    this.asciiFxComposer.addPass(this.asciiFxPass);
-
-    this.galleryComposer = new EffectComposer(this.renderer);
-    this.galleryComposer.renderToScreen = false;
-    this.galleryComposer.addPass(new RenderPass(this.scene, this.camera));
-
-    this.asciiDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
-      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
-    });
-    this.galleryDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
-      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
-    });
 
     this.fxaaPass = new ShaderPass(FXAAShader);
     this.fxaaPass.uniforms.resolution.value.set( 1 / (this.sizes.width * pr), 1 / (this.sizes.height * pr) );
@@ -443,21 +409,6 @@ export default class MainScreen {
     this.composer.addPass(rgbShiftPass);
     this.composer.addPass(bloom);
 
-    this.mixPass = new ShaderPass(
-      new THREE.ShaderMaterial({
-        uniforms: {
-          fxTexture: { value: null },
-          fxTexture2: { value: null },
-          asciiFxColor: { value: null },
-          asciiFxDepth: { value: null },
-          galleryColor: { value: null },
-          galleryDepth: { value: null }
-        },
-        vertexShader: defaultVertex,
-        fragmentShader: fxSceneMixShader
-      })
-    );
-
     this.composer2 = new EffectComposer(this.renderer);
     this.composer2.renderToScreen = false;
 
@@ -479,12 +430,71 @@ export default class MainScreen {
     this.composer2.addPass(this.badTVPass2);
     this.composer2.addPass(this.cgaPass2);
     this.composer2.addPass(bloom2)
+  }
 
+  initSeraphGalleryFX(pr) {
+    const renderPass = new RenderPass(this.scene, this.camera);
+    this.asciiFxMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        u_time: { value: 0 },
+        u_texture: { value: null },
+        u_resolution: { value: new THREE.Vector4(this.sizes.width, this.sizes.height,1,1) },
+        u_cells: { value: 300 }
+      },
+      vertexShader: defaultVertex,
+      fragmentShader: asciiShader
+    });
+    this.asciiFxPass = new ShaderPass(this.asciiFxMaterial, 'u_texture');
+
+    this.asciiFxComposer = new EffectComposer(this.renderer);
+    this.asciiFxComposer.renderToScreen = false;
+    this.asciiFxComposer.addPass(renderPass);
+    this.asciiFxComposer.addPass(this.asciiFxPass);
+
+    this.galleryComposer = new EffectComposer(this.renderer);
+    this.galleryComposer.renderToScreen = false;
+    this.galleryComposer.addPass(new RenderPass(this.scene, this.camera));
+
+    this.asciiDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
+      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
+    });
+    this.galleryDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
+      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
+    });
+  }
+
+  initFinalFX() {
+    this.mixPass = new ShaderPass(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          fxTexture: { value: null },
+          fxTexture2: { value: null },
+          asciiFxColor: { value: null },
+          asciiFxDepth: { value: null },
+          galleryColor: { value: null },
+          galleryDepth: { value: null }
+        },
+        vertexShader: defaultVertex,
+        fragmentShader: fxSceneMixShader
+      })
+    );    
 
     const outputPass = new OutputPass();
     this.finalComposer = new EffectComposer(this.renderer);
     this.finalComposer.addPass(this.mixPass);
     this.finalComposer.addPass(outputPass);
+  }
+
+  initFX() {
+    // Device pixel ratio (already capped in initRenderer). EffectComposer sizes its own
+    // buffers at CSS size * pr, so anything we create by hand (depth RTs) or any shader
+    // that needs the size of one real texel (FXAA) must use `size * pr` to match.
+    // CGA and ASCII resolution uniforms stay in CSS px on purpose: they only use ratios,
+    // and their look is tied to CSS width.
+    const pr = this.renderer.getPixelRatio();
+    this.initLogoPsxFX(pr);
+    this.initSeraphGalleryFX(pr);
+    this.initFinalFX();
   }
 
   animate() {
