@@ -3,7 +3,8 @@ import { lenis } from './lenis';
 import imgLogo from '../assets/images/text.png';
 import modelPsx from '../assets/models/we2002model_centered.glb';
 import modelSeraph from '../assets/models/angel_marble_optimized_centered.glb';
-import { DRACOLoader, EffectComposer, FXAAShader, GLTFLoader, OutputPass, RenderPass, RGBShiftShader, ShaderPass, UnrealBloomPass } from 'three/examples/jsm/Addons.js';
+import { EffectComposer, FXAAShader, OutputPass, RenderPass, RGBShiftShader, ShaderPass, UnrealBloomPass } from 'three/examples/jsm/Addons.js';
+import { loadGLB, loadTexture } from './loaders';
 import { CGAShader } from './fx/FxCGA';
 import { BadTVShader } from './shaders/BadTVShader';
 
@@ -201,33 +202,31 @@ export default class MainScreen {
     this.applyCoverUV(this.logoTexture, bounds.width, bounds.height);
   }
 
-  addLogo() {
+  async addLogo() {
     if (!this.logoDom) return;
 
-    const textureLoader = new THREE.TextureLoader();
-    textureLoader.load(imgLogo.src, (texture) => {
-      texture.minFilter = THREE.LinearFilter;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.generateMipmaps = false;
+    const texture = await loadTexture(imgLogo.src);    
+    texture.minFilter = THREE.LinearFilter;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
 
-      this.logoTexture = texture;
+    this.logoTexture = texture;
 
-      const geometry = new THREE.PlaneGeometry(1, 1);
-      const material = new THREE.MeshBasicMaterial({
-        map: texture,
-        transparent: true,
-        depthWrite: false,
-      });
-
-      this.planeLogo = new THREE.Mesh(geometry, material);
-      this.planeLogo.position.z = 0; // Important for the 1:1 mapping assumption
-
-      this.planeLogo.layers.set(LAYER.LOGO);
-
-      this.scene.add(this.planeLogo);
-
-      this.syncLogoToDOM();
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    const material = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
     });
+
+    this.planeLogo = new THREE.Mesh(geometry, material);
+    this.planeLogo.position.z = 0; // Important for the 1:1 mapping assumption
+
+    this.planeLogo.layers.set(LAYER.LOGO);
+
+    this.scene.add(this.planeLogo);
+
+    this.syncLogoToDOM();
   }
 
   syncPsxModelToDOM() {
@@ -267,40 +266,33 @@ export default class MainScreen {
 
   }
 
-  initModelSeraph() {
-    const loader = new GLTFLoader();
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('/jsm/');
-    dracoLoader.setDecoderConfig({type: 'js'})
-    loader.setDRACOLoader( dracoLoader );
-    loader.load(modelSeraph, (glb) => {
-      this.modelSeraph = glb;
+  async initModelSeraph() {
+    const glb = await loadGLB(modelSeraph, 'seraph');    
+    this.modelSeraph = glb;
 
-      const box = new THREE.Box3().setFromObject(this.modelSeraph.scene);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      this.seraphSize = size;
+    const box = new THREE.Box3().setFromObject(this.modelSeraph.scene);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    this.seraphSize = size;
 
-      this.modelSeraph.scene.traverse((child) => {
-        if(child.isMesh) {
-          child.material = new THREE.MeshStandardMaterial();
-          child.layers.set(LAYER.SERAPH);
-        }
-      });
-      this.scene.add(this.modelSeraph.scene);
-      this.syncModelSeraphToDOM();
-      const light1 = new THREE.AmbientLight(0xffffff, 0.77);
-      light1.layers.set(LAYER.SERAPH);
-      this.scene.add(light1);
+    this.modelSeraph.scene.traverse((child) => {
+      if(child.isMesh) {
+        child.material = new THREE.MeshStandardMaterial();
+        child.layers.set(LAYER.SERAPH);
+      }
+    });
+    this.scene.add(this.modelSeraph.scene);
+    this.syncModelSeraphToDOM();
+    const light1 = new THREE.AmbientLight(0xffffff, 0.77);
+    light1.layers.set(LAYER.SERAPH);
+    this.scene.add(light1);
 
-      this.light2 = new THREE.DirectionalLight(0xffffff, 3.5);
-      this.light2.position.set(0.5,0,0.866);
-      this.light2.layers.set(LAYER.SERAPH);
-      this.scene.add(this.light2);
-      this.scene.add(this.light2.target);
-      this.light2.target.position.copy(this.modelSeraph.scene.position);
-
-    }, (xhr) => console.log(xhr.loaded/xhr.total  * 100 + '% loaded [seraph]'))
+    this.light2 = new THREE.DirectionalLight(0xffffff, 3.5);
+    this.light2.position.set(0.5,0,0.866);
+    this.light2.layers.set(LAYER.SERAPH);
+    this.scene.add(this.light2);
+    this.scene.add(this.light2.target);
+    this.light2.target.position.copy(this.modelSeraph.scene.position);    
   }
 
   initGallery() {
@@ -309,11 +301,10 @@ export default class MainScreen {
     const radius = 300;
 
     const geometry = new THREE.PlaneGeometry(itemSize, itemSize);
-    this.gallery = new THREE.Group();
-    const loader = new THREE.TextureLoader();
+    this.gallery = new THREE.Group();    
 
     artUrls.forEach((url, i) => {
-      loader.load(url.src, (texture) => {
+      loadTexture(url.src).then((texture) => {
         texture.colorSpace = THREE.SRGBColorSpace;
         const theta = (i/numItems) * Math.PI * 2;
         const plane = new THREE.Mesh(
@@ -329,49 +320,38 @@ export default class MainScreen {
     this.scene.add(this.gallery);
   }
 
-  initPsxModel() {
-    const loader = new GLTFLoader();
-    loader.load(
-      modelPsx,
-      (glb) => {
-        this.psxModel = glb;
+  async initPsxModel() {
+    const glb = await loadGLB(modelPsx, 'psx');
+    this.psxModel = glb;
 
-        // calculate here, otherwise you will get jittering!
-        const box = new THREE.Box3().setFromObject(glb.scene);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        this.glbSize = size;
+    // calculate here, otherwise you will get jittering!
+    const box = new THREE.Box3().setFromObject(glb.scene);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    this.glbSize = size;
 
-        const wireframeMaterial = new THREE.MeshBasicMaterial({
-          color: 0x0000ff, // White color for the wireframe
-          wireframe: true
-        });
-        this.psxModel.scene.traverse(function (child) {
-          if (child.isMesh) {
-            // Check if the material exists and set the wireframe property to true
-            if (Array.isArray(child.material)) {
-              child.material.forEach(material => {
-                material = wireframeMaterial
-              });
-            } else if (child.material) {
-              child.material = wireframeMaterial;
-            }
-            child.layers.set(LAYER.PSX)
-          }
-        })
-        this.scene.add(this.psxModel.scene);
-        this.syncPsxModelToDOM();
-
-        this.mixerPsxModel = new THREE.AnimationMixer(this.psxModel.scene);
-        this.mixerPsxModel.clipAction(this.psxModel.animations[0]).play();
-      },
-      function(xhr) { // TODO: Change to THREE.LoadingManager
-        console.log((xhr.loaded/xhr.total) * 100 + '% loaded');
-      },
-      function(error) {
-        console.log(error)
+    const wireframeMaterial = new THREE.MeshBasicMaterial({
+      color: 0x0000ff, // White color for the wireframe
+      wireframe: true
+    });
+    this.psxModel.scene.traverse(function (child) {
+      if (child.isMesh) {
+        // Check if the material exists and set the wireframe property to true
+        if (Array.isArray(child.material)) {
+          child.material.forEach(material => {
+            material = wireframeMaterial
+          });
+        } else if (child.material) {
+          child.material = wireframeMaterial;
+        }
+        child.layers.set(LAYER.PSX)
       }
-    );
+    })
+    this.scene.add(this.psxModel.scene);
+    this.syncPsxModelToDOM();
+
+    this.mixerPsxModel = new THREE.AnimationMixer(this.psxModel.scene);
+    this.mixerPsxModel.clipAction(this.psxModel.animations[0]).play();
   }
 
   initLogoPsxFX(pr) {
