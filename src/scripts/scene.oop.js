@@ -70,7 +70,7 @@ export default class MainScreen {
     this.initGallery();
     this.initFX();
     this.addEventListeners();
-    this.animate();
+    this.renderer.setAnimationLoop(() => this.animate());
   }
 
   // TODO: Check in case you want to use a similar effect,
@@ -471,15 +471,16 @@ export default class MainScreen {
   }
 
   animate() {
-    window.requestAnimationFrame(() => this.animate());
 
-    if(this.mixerPsxModel) this.mixerPsxModel.update(this.clock.getDelta()*0.9)
+    const delta = this.clock.getDelta();
+    const t = this.clock.elapsedTime; // updated by getDelta(), no second clock read!!
 
-    this.gallery.rotation.y = this.clock.getElapsedTime() * 0.05;
+    this.mixerPsxModel?.update(delta * 0.9);
+    this.gallery.rotation.y = t * 0.05;
 
-    this.badTVPass.uniforms.time.value = this.clock.getElapsedTime() * 0.05;
-    this.badTVPass2.uniforms.time.value = this.clock.getElapsedTime() * 0.05;
-    this.asciiFxMaterial.uniforms.u_time.value = this.clock.getElapsedTime();
+    this.badTVPass.uniforms.time.value = t * 0.05;
+    this.badTVPass2.uniforms.time.value = t * 0.05;
+    this.asciiFxMaterial.uniforms.u_time.value = t;
 
     this.camera.layers.set(LAYER.LOGO);
     this.composer.render();
