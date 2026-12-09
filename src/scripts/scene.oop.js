@@ -92,7 +92,6 @@ export default class MainScreen {
     })
   }
 
-
   initCamera() {
     // Create with any initial values; we'll set the real ones in updateCamera()
     this.camera = new THREE.PerspectiveCamera(50, 1, 1, 1000);
@@ -114,92 +113,6 @@ export default class MainScreen {
     this.renderer.setSize(this.sizes.width, this.sizes.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.autoClear = false;
-  }
-
-  addEventListeners() {
-    window.addEventListener('resize', this.onResize.bind(this));
-
-    this.lenis.on('scroll', () => {
-      ScrollTrigger.update();
-      this.syncLogoToDOM();
-      this.syncPsxModelToDOM();
-      this.syncModelSeraphToDOM();
-    });
-  }
-
-  onResize() {
-    this.sizes.width = window.innerWidth;
-    this.sizes.height = window.innerHeight;
-
-    this.updateCamera();
-
-    this.renderer.setSize(this.sizes.width, this.sizes.height);
-
-    // Real resize
-    const { width: w, height: h} = this.sizes;
-    const pr = this.renderer.getPixelRatio();
-
-    [
-      this.composer, this.composer2,
-      this.asciiFxComposer, this.galleryComposer,
-      this.finalComposer
-    ].forEach(c => c.setSize(w, h));
-
-    [this.asciiDepthRT, this.galleryDepthRT].forEach(rt => {
-      rt.setSize(w * pr, h * pr);
-      rt.depthTexture.image.width = w * pr;
-      rt.depthTexture.image.height = h * pr;
-    });
-
-    this.fxaaPass.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
-    this.asciiFxMaterial.uniforms.u_resolution.value.set(w, h, 1, 1);
-    this.cgaPass.uniforms.resolution.value.set(w, h);
-    this.cgaPass2.uniforms.resolution.value.set(w, h);
-
-    // Ensure layout has settled before reading bounds
-    window.requestAnimationFrame(() => {
-      if (this.lenis) this.lenis.resize();
-      ScrollTrigger.refresh();
-      this.syncLogoToDOM();
-      this.syncPsxModelToDOM();
-      this.syncModelSeraphToDOM();
-    });
-  }
-
-  applyCoverUV(texture, planeW, planeH) {
-    const imageAspect = texture.image.width / texture.image.height;
-    const planeAspect = planeW / planeH;
-
-    texture.repeat.set(1, 1);
-    texture.offset.set(0, 0);
-
-    if (planeAspect > imageAspect) {
-      // Crop top/bottom
-      const ratio = imageAspect / planeAspect; // < 1
-      texture.repeat.set(1, ratio);
-      texture.offset.set(0, (1 - ratio) / 2);
-    } else {
-      // Crop left/right
-      const ratio = planeAspect / imageAspect; // < 1
-      texture.repeat.set(ratio, 1);
-      texture.offset.set((1 - ratio) / 2, 0);
-    }
-  }
-
-  syncLogoToDOM() {
-    if (!this.planeLogo || !this.logoDom || !this.logoTexture) return;
-
-    const bounds = this.logoDom.getBoundingClientRect();
-
-    // Because the FOV trick, world units at z=0 map 1:1 to CSS pixels.
-    this.planeLogo.scale.set(bounds.width, bounds.height, 1);
-
-    this.planeLogo.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
-    this.planeLogo.position.y = -bounds.top + this.sizes.height / 2 - bounds.height / 2;
-
-    //this.gridHelper.position.y = this.planeLogo.position.y*0.85;
-
-    this.applyCoverUV(this.logoTexture, bounds.width, bounds.height);
   }
 
   async addLogo() {
@@ -229,6 +142,69 @@ export default class MainScreen {
     this.syncLogoToDOM();
   }
 
+  syncLogoToDOM() {
+    if (!this.planeLogo || !this.logoDom || !this.logoTexture) return;
+
+    const bounds = this.logoDom.getBoundingClientRect();
+
+    // Because the FOV trick, world units at z=0 map 1:1 to CSS pixels.
+    this.planeLogo.scale.set(bounds.width, bounds.height, 1);
+
+    this.planeLogo.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
+    this.planeLogo.position.y = -bounds.top + this.sizes.height / 2 - bounds.height / 2;
+
+    //this.gridHelper.position.y = this.planeLogo.position.y*0.85;
+
+    this.applyCoverUV(this.logoTexture, bounds.width, bounds.height);
+  }
+
+  applyCoverUV(texture, planeW, planeH) {
+    const imageAspect = texture.image.width / texture.image.height;
+    const planeAspect = planeW / planeH;
+
+    texture.repeat.set(1, 1);
+    texture.offset.set(0, 0);
+
+    if (planeAspect > imageAspect) {
+      // Crop top/bottom
+      const ratio = imageAspect / planeAspect; // < 1
+      texture.repeat.set(1, ratio);
+      texture.offset.set(0, (1 - ratio) / 2);
+    } else {
+      // Crop left/right
+      const ratio = planeAspect / imageAspect; // < 1
+      texture.repeat.set(ratio, 1);
+      texture.offset.set((1 - ratio) / 2, 0);
+    }
+  }
+
+  async initPsxModel() {
+    const glb = await loadGLB(modelPsx, 'psx');
+    this.psxModel = glb;
+
+    // calculate here, otherwise you will get jittering!
+    const box = new THREE.Box3().setFromObject(glb.scene);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    this.glbSize = size;
+
+    const wireframeMaterial = new THREE.MeshBasicMaterial({
+      color: 0x0000ff, // White color for the wireframe
+      wireframe: true
+    });
+    this.psxModel.scene.traverse(function (child) {
+      if (child.isMesh) {
+        child.material = wireframeMaterial;
+        child.layers.set(LAYER.PSX)
+      }
+    })
+    this.scene.add(this.psxModel.scene);
+    this.syncPsxModelToDOM();
+
+    this.mixerPsxModel = new THREE.AnimationMixer(this.psxModel.scene);
+    this.mixerPsxModel.clipAction(this.psxModel.animations[0]).play();
+  }
+
   syncPsxModelToDOM() {
     if (!this.scrollSeparatorDom || !this.psxModel) return;
 
@@ -244,25 +220,6 @@ export default class MainScreen {
 
     this.psxModel.scene.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
     this.psxModel.scene.position.y = (-bounds.top + this.sizes.height / 2 - bounds.height / 2);
-
-  }
-
-  syncModelSeraphToDOM() {
-    if (!this.modelSeraphDOM || !this.modelSeraph) return;
-
-    const bounds = this.modelSeraphDOM.getBoundingClientRect();
-
-    const scale = bounds.height / this.seraphSize.y;
-    this.modelSeraph.scene.scale.set(scale,scale,scale);
-
-    this.modelSeraph.scene.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
-    this.modelSeraph.scene.position.y = (-bounds.top + this.sizes.height / 2 - bounds.height / 2);
-
-    if(this.light2) this.light2.target.position.copy(this.modelSeraph.scene.position);
-    if(this.gallery) {
-      this.gallery.position.copy(this.modelSeraph.scene.position);
-      this.gallery.position.z = 100;
-    }
 
   }
 
@@ -295,6 +252,25 @@ export default class MainScreen {
     this.light2.target.position.copy(this.modelSeraph.scene.position);
   }
 
+  syncModelSeraphToDOM() {
+    if (!this.modelSeraphDOM || !this.modelSeraph) return;
+
+    const bounds = this.modelSeraphDOM.getBoundingClientRect();
+
+    const scale = bounds.height / this.seraphSize.y;
+    this.modelSeraph.scene.scale.set(scale,scale,scale);
+
+    this.modelSeraph.scene.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
+    this.modelSeraph.scene.position.y = (-bounds.top + this.sizes.height / 2 - bounds.height / 2);
+
+    if(this.light2) this.light2.target.position.copy(this.modelSeraph.scene.position);
+    if(this.gallery) {
+      this.gallery.position.copy(this.modelSeraph.scene.position);
+      this.gallery.position.z = 100;
+    }
+
+  }
+
   initGallery() {
     const itemSize = 100;
     const numItems = artUrls.length;
@@ -320,31 +296,16 @@ export default class MainScreen {
     this.scene.add(this.gallery);
   }
 
-  async initPsxModel() {
-    const glb = await loadGLB(modelPsx, 'psx');
-    this.psxModel = glb;
-
-    // calculate here, otherwise you will get jittering!
-    const box = new THREE.Box3().setFromObject(glb.scene);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    this.glbSize = size;
-
-    const wireframeMaterial = new THREE.MeshBasicMaterial({
-      color: 0x0000ff, // White color for the wireframe
-      wireframe: true
-    });
-    this.psxModel.scene.traverse(function (child) {
-      if (child.isMesh) {
-        child.material = wireframeMaterial;
-        child.layers.set(LAYER.PSX)
-      }
-    })
-    this.scene.add(this.psxModel.scene);
-    this.syncPsxModelToDOM();
-
-    this.mixerPsxModel = new THREE.AnimationMixer(this.psxModel.scene);
-    this.mixerPsxModel.clipAction(this.psxModel.animations[0]).play();
+  initFX() {
+    // Device pixel ratio (already capped in initRenderer). EffectComposer sizes its own
+    // buffers at CSS size * pr, so anything we create by hand (depth RTs) or any shader
+    // that needs the size of one real texel (FXAA) must use `size * pr` to match.
+    // CGA and ASCII resolution uniforms stay in CSS px on purpose: they only use ratios,
+    // and their look is tied to CSS width.
+    const pr = this.renderer.getPixelRatio();
+    this.initLogoPsxFX(pr);
+    this.initSeraphGalleryFX(pr);
+    this.initFinalFX();
   }
 
   initLogoPsxFX(pr) {
@@ -458,16 +419,54 @@ export default class MainScreen {
     this.finalComposer.addPass(outputPass);
   }
 
-  initFX() {
-    // Device pixel ratio (already capped in initRenderer). EffectComposer sizes its own
-    // buffers at CSS size * pr, so anything we create by hand (depth RTs) or any shader
-    // that needs the size of one real texel (FXAA) must use `size * pr` to match.
-    // CGA and ASCII resolution uniforms stay in CSS px on purpose: they only use ratios,
-    // and their look is tied to CSS width.
+  addEventListeners() {
+    window.addEventListener('resize', this.onResize.bind(this));
+
+    this.lenis.on('scroll', () => {
+      ScrollTrigger.update();
+      this.syncLogoToDOM();
+      this.syncPsxModelToDOM();
+      this.syncModelSeraphToDOM();
+    });
+  }
+
+  onResize() {
+    this.sizes.width = window.innerWidth;
+    this.sizes.height = window.innerHeight;
+
+    this.updateCamera();
+
+    this.renderer.setSize(this.sizes.width, this.sizes.height);
+
+    // Real resize
+    const { width: w, height: h} = this.sizes;
     const pr = this.renderer.getPixelRatio();
-    this.initLogoPsxFX(pr);
-    this.initSeraphGalleryFX(pr);
-    this.initFinalFX();
+
+    [
+      this.composer, this.composer2,
+      this.asciiFxComposer, this.galleryComposer,
+      this.finalComposer
+    ].forEach(c => c.setSize(w, h));
+
+    [this.asciiDepthRT, this.galleryDepthRT].forEach(rt => {
+      rt.setSize(w * pr, h * pr);
+      rt.depthTexture.image.width = w * pr;
+      rt.depthTexture.image.height = h * pr;
+    });
+
+    this.fxaaPass.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
+    this.asciiFxMaterial.uniforms.u_resolution.value.set(w, h, 1, 1);
+    this.cgaPass.uniforms.resolution.value.set(w, h);
+    this.cgaPass2.uniforms.resolution.value.set(w, h);
+
+    // Ensure layout has settled before reading bounds
+    window.requestAnimationFrame(() => {
+      if (this.lenis) this.lenis.resize();
+      ScrollTrigger.refresh();
+      this.syncLogoToDOM();
+      this.syncPsxModelToDOM();
+      this.syncModelSeraphToDOM();
+    });
   }
 
   animate() {
