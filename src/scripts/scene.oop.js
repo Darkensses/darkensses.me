@@ -64,9 +64,9 @@ export default class MainScreen {
 
     this.initCamera();
     this.initRenderer();
-    this.addLogo();
-    this.initPsxModel();
-    this.initModelSeraph();
+    this.initLogo();
+    this.initPsx();
+    this.initSeraph();
     this.initGallery();
     this.initFX();
     this.addEventListeners();
@@ -115,7 +115,7 @@ export default class MainScreen {
     this.renderer.autoClear = false;
   }
 
-  async addLogo() {
+  async initLogo() {
     if (!this.logoDom) return;
 
     const texture = await loadTexture(imgLogo.src);
@@ -178,7 +178,7 @@ export default class MainScreen {
     }
   }
 
-  async initPsxModel() {
+  async initPsx() {
     const glb = await loadGLB(modelPsx, 'psx');
     this.psxModel = glb;
 
@@ -199,13 +199,13 @@ export default class MainScreen {
       }
     })
     this.scene.add(this.psxModel.scene);
-    this.syncPsxModelToDOM();
+    this.syncPsxToDOM();
 
     this.mixerPsxModel = new THREE.AnimationMixer(this.psxModel.scene);
     this.mixerPsxModel.clipAction(this.psxModel.animations[0]).play();
   }
 
-  syncPsxModelToDOM() {
+  syncPsxToDOM() {
     if (!this.scrollSeparatorDom || !this.psxModel) return;
 
     const bounds = this.scrollSeparatorDom.getBoundingClientRect();
@@ -223,7 +223,7 @@ export default class MainScreen {
 
   }
 
-  async initModelSeraph() {
+  async initSeraph() {
     const glb = await loadGLB(modelSeraph, 'seraph');
     this.modelSeraph = glb;
 
@@ -239,7 +239,7 @@ export default class MainScreen {
       }
     });
     this.scene.add(this.modelSeraph.scene);
-    this.syncModelSeraphToDOM();
+    this.syncSeraphToDOM();
     const light1 = new THREE.AmbientLight(0xffffff, 0.77);
     light1.layers.set(LAYER.SERAPH);
     this.scene.add(light1);
@@ -252,7 +252,7 @@ export default class MainScreen {
     this.light2.target.position.copy(this.modelSeraph.scene.position);
   }
 
-  syncModelSeraphToDOM() {
+  syncSeraphToDOM() {
     if (!this.modelSeraphDOM || !this.modelSeraph) return;
 
     const bounds = this.modelSeraphDOM.getBoundingClientRect();
@@ -425,8 +425,8 @@ export default class MainScreen {
     this.lenis.on('scroll', () => {
       ScrollTrigger.update();
       this.syncLogoToDOM();
-      this.syncPsxModelToDOM();
-      this.syncModelSeraphToDOM();
+      this.syncPsxToDOM();
+      this.syncSeraphToDOM();
     });
   }
 
@@ -464,8 +464,8 @@ export default class MainScreen {
       if (this.lenis) this.lenis.resize();
       ScrollTrigger.refresh();
       this.syncLogoToDOM();
-      this.syncPsxModelToDOM();
-      this.syncModelSeraphToDOM();
+      this.syncPsxToDOM();
+      this.syncSeraphToDOM();
     });
   }
 
