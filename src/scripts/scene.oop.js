@@ -43,17 +43,17 @@ export default class MainScreen {
     this.perspective = 600;
 
     this.logoDom = document.querySelector('#logotext h2');
-    this.scrollSeparatorDom = document.querySelector('#model-target');
-    this.modelSeraphDOM = document.querySelector('#model-divine');
+    this.psxDom = document.querySelector('#model-target');
+    this.seraphDOM = document.querySelector('#model-divine');
     //this.headerStickyDom = document.getElementById('header-sticky-wrapper');
-    this.planeLogo = null;
+    this.logoPlane = null;
     this.logoTexture = null;
 
     this.psxModel = null;
-    this.mixerPsxModel = null;
-    this.glbSize = null;
+    this.psxMixer = null;
+    this.psxSize = null;
 
-    this.modelSeraph = null;
+    this.seraphModel = null;
     this.seraphSize = null;
 
     // GSAP code
@@ -132,26 +132,26 @@ export default class MainScreen {
       depthWrite: false,
     });
 
-    this.planeLogo = new THREE.Mesh(geometry, material);
-    this.planeLogo.position.z = 0; // Important for the 1:1 mapping assumption
+    this.logoPlane = new THREE.Mesh(geometry, material);
+    this.logoPlane.position.z = 0; // Important for the 1:1 mapping assumption
 
-    this.planeLogo.layers.set(LAYER.LOGO);
+    this.logoPlane.layers.set(LAYER.LOGO);
 
-    this.scene.add(this.planeLogo);
+    this.scene.add(this.logoPlane);
 
     this.syncLogoToDOM();
   }
 
   syncLogoToDOM() {
-    if (!this.planeLogo || !this.logoDom || !this.logoTexture) return;
+    if (!this.logoPlane || !this.logoDom || !this.logoTexture) return;
 
     const bounds = this.logoDom.getBoundingClientRect();
 
     // Because the FOV trick, world units at z=0 map 1:1 to CSS pixels.
-    this.planeLogo.scale.set(bounds.width, bounds.height, 1);
+    this.logoPlane.scale.set(bounds.width, bounds.height, 1);
 
-    this.planeLogo.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
-    this.planeLogo.position.y = -bounds.top + this.sizes.height / 2 - bounds.height / 2;
+    this.logoPlane.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
+    this.logoPlane.position.y = -bounds.top + this.sizes.height / 2 - bounds.height / 2;
 
     //this.gridHelper.position.y = this.planeLogo.position.y*0.85;
 
@@ -186,7 +186,7 @@ export default class MainScreen {
     const box = new THREE.Box3().setFromObject(glb.scene);
     const size = new THREE.Vector3();
     box.getSize(size);
-    this.glbSize = size;
+    this.psxSize = size;
 
     const wireframeMaterial = new THREE.MeshBasicMaterial({
       color: 0x0000ff, // White color for the wireframe
@@ -201,20 +201,20 @@ export default class MainScreen {
     this.scene.add(this.psxModel.scene);
     this.syncPsxToDOM();
 
-    this.mixerPsxModel = new THREE.AnimationMixer(this.psxModel.scene);
-    this.mixerPsxModel.clipAction(this.psxModel.animations[0]).play();
+    this.psxMixer = new THREE.AnimationMixer(this.psxModel.scene);
+    this.psxMixer.clipAction(this.psxModel.animations[0]).play();
   }
 
   syncPsxToDOM() {
-    if (!this.scrollSeparatorDom || !this.psxModel) return;
+    if (!this.psxDom || !this.psxModel) return;
 
-    const bounds = this.scrollSeparatorDom.getBoundingClientRect();
+    const bounds = this.psxDom.getBoundingClientRect();
 
     // const center = new THREE.Vector3();
     // box.getCenter(center);
     // this.psxModel.scene.position.sub(center);
 
-    const scale = bounds.height * 0.8 / this.glbSize.y;
+    const scale = bounds.height * 0.8 / this.psxSize.y;
     this.psxModel.scene.scale.set(scale,scale,scale);
     //this.psxModel.scene.position.y = -scale;
 
@@ -225,20 +225,20 @@ export default class MainScreen {
 
   async initSeraph() {
     const glb = await loadGLB(modelSeraph, 'seraph');
-    this.modelSeraph = glb;
+    this.seraphModel = glb;
 
-    const box = new THREE.Box3().setFromObject(this.modelSeraph.scene);
+    const box = new THREE.Box3().setFromObject(this.seraphModel.scene);
     const size = new THREE.Vector3();
     box.getSize(size);
     this.seraphSize = size;
 
-    this.modelSeraph.scene.traverse((child) => {
+    this.seraphModel.scene.traverse((child) => {
       if(child.isMesh) {
         child.material = new THREE.MeshStandardMaterial();
         child.layers.set(LAYER.SERAPH);
       }
     });
-    this.scene.add(this.modelSeraph.scene);
+    this.scene.add(this.seraphModel.scene);
     this.syncSeraphToDOM();
     const light1 = new THREE.AmbientLight(0xffffff, 0.77);
     light1.layers.set(LAYER.SERAPH);
@@ -249,23 +249,23 @@ export default class MainScreen {
     this.light2.layers.set(LAYER.SERAPH);
     this.scene.add(this.light2);
     this.scene.add(this.light2.target);
-    this.light2.target.position.copy(this.modelSeraph.scene.position);
+    this.light2.target.position.copy(this.seraphModel.scene.position);
   }
 
   syncSeraphToDOM() {
-    if (!this.modelSeraphDOM || !this.modelSeraph) return;
+    if (!this.seraphDOM || !this.seraphModel) return;
 
-    const bounds = this.modelSeraphDOM.getBoundingClientRect();
+    const bounds = this.seraphDOM.getBoundingClientRect();
 
     const scale = bounds.height / this.seraphSize.y;
-    this.modelSeraph.scene.scale.set(scale,scale,scale);
+    this.seraphModel.scene.scale.set(scale,scale,scale);
 
-    this.modelSeraph.scene.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
-    this.modelSeraph.scene.position.y = (-bounds.top + this.sizes.height / 2 - bounds.height / 2);
+    this.seraphModel.scene.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
+    this.seraphModel.scene.position.y = (-bounds.top + this.sizes.height / 2 - bounds.height / 2);
 
-    if(this.light2) this.light2.target.position.copy(this.modelSeraph.scene.position);
+    if(this.light2) this.light2.target.position.copy(this.seraphModel.scene.position);
     if(this.gallery) {
-      this.gallery.position.copy(this.modelSeraph.scene.position);
+      this.gallery.position.copy(this.seraphModel.scene.position);
       this.gallery.position.z = 100;
     }
 
@@ -474,7 +474,7 @@ export default class MainScreen {
     const delta = this.clock.getDelta();
     const t = this.clock.elapsedTime; // updated by getDelta(), no second clock read!!
 
-    this.mixerPsxModel?.update(delta * 0.9);
+    this.psxMixer?.update(delta * 0.9);
     this.gallery.rotation.y = t * 0.05;
 
     this.badTVPass.uniforms.time.value = t * 0.05;
