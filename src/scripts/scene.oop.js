@@ -368,6 +368,11 @@ export default class MainScreen {
 
   initSeraphGalleryFX(pr) {
     const renderPass = new RenderPass(this.scene, this.camera);
+    const depthRT = () => new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
+      type: THREE.HalfFloatType,
+      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
+    });
+
     this.asciiFxMaterial = new THREE.ShaderMaterial({
       uniforms: {
         u_time: { value: 0 },
@@ -380,21 +385,14 @@ export default class MainScreen {
     });
     this.asciiFxPass = new ShaderPass(this.asciiFxMaterial, 'u_texture');
 
-    this.asciiFxComposer = new EffectComposer(this.renderer);
+    this.asciiFxComposer = new EffectComposer(this.renderer, depthRT());
     this.asciiFxComposer.renderToScreen = false;
     this.asciiFxComposer.addPass(renderPass);
     this.asciiFxComposer.addPass(this.asciiFxPass);
 
-    this.galleryComposer = new EffectComposer(this.renderer);
+    this.galleryComposer = new EffectComposer(this.renderer, depthRT());
     this.galleryComposer.renderToScreen = false;
     this.galleryComposer.addPass(new RenderPass(this.scene, this.camera));
-
-    this.asciiDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
-      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
-    });
-    this.galleryDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
-      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
-    });
   }
 
   initFinalFX() {
@@ -448,10 +446,12 @@ export default class MainScreen {
       this.finalComposer
     ].forEach(c => c.setSize(w, h));
 
-    [this.asciiDepthRT, this.galleryDepthRT].forEach(rt => {
-      rt.setSize(w * pr, h * pr);
-      rt.depthTexture.image.width = w * pr;
-      rt.depthTexture.image.height = h * pr;
+    // composer.setSize (above) resizes color buffers but not depth textures (RenderTarget.setSize skips them)
+    [this.asciiFxComposer, this.galleryComposer].forEach(c => {
+      [c.renderTarget1, c.renderTarget2].forEach(rt => {
+        rt.depthTexture.image.width = w * pr;
+        rt.depthTexture.image.height = h * pr;
+      });
     });
 
     this.fxaaPass.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
@@ -493,22 +493,12 @@ export default class MainScreen {
     this.camera.layers.set(LAYER.GALLERY);
     this.galleryComposer.render();
 
-    this.camera.layers.set(LAYER.SERAPH);
-    this.renderer.setRenderTarget(this.asciiDepthRT);
-    this.renderer.clear()
-    this.renderer.render(this.scene, this.camera);
-
-    this.camera.layers.set(LAYER.GALLERY);
-    this.renderer.setRenderTarget(this.galleryDepthRT);
-    this.renderer.clear()
-    this.renderer.render(this.scene, this.camera);
-
     this.mixPass.uniforms.fxTexture.value = this.composer.readBuffer.texture; // result of FX chain
     this.mixPass.uniforms.fxTexture2.value = this.composer2.readBuffer.texture;
     this.mixPass.uniforms.asciiFxColor.value = this.asciiFxComposer.readBuffer.texture;
-    this.mixPass.uniforms.asciiFxDepth.value = this.asciiDepthRT.depthTexture;
+    this.mixPass.uniforms.asciiFxDepth.value = this.asciiFxComposer.writeBuffer.depthTexture;
     this.mixPass.uniforms.galleryColor.value = this.galleryComposer.readBuffer.texture;
-    this.mixPass.uniforms.galleryDepth.value = this.galleryDepthRT.depthTexture;
+    this.mixPass.uniforms.galleryDepth.value = this.galleryComposer.readBuffer.depthTexture;
 
     this.finalComposer.render();
   }
