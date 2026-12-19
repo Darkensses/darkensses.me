@@ -3,7 +3,7 @@ import { lenis } from './lenis';
 import imgLogo from '../assets/images/text.png';
 import modelPsx from '../assets/models/we2002model_centered.glb';
 import modelSeraph from '../assets/models/angel_marble_optimized_centered.glb';
-import { EffectComposer, OutputPass, RenderPass, RGBShiftShader, ShaderPass, UnrealBloomPass } from 'three/examples/jsm/Addons.js';
+import { EffectComposer, OutputPass, RenderPass, RGBShiftShader, SavePass, ShaderPass, UnrealBloomPass } from 'three/examples/jsm/Addons.js';
 import { byRect } from './fx/byRect';
 import { loadGLB, loadTexture } from './loaders';
 import { CGAShader } from './fx/FxCGA';
@@ -16,6 +16,7 @@ import { SplitText } from 'gsap/SplitText';
 import asciiShader from '../scripts/shaders/ascii.frag';
 import fxSceneMixShader from '../scripts/shaders/fx.scene.mix.frag';
 import defaultVertex from '../scripts/shaders/default.vert';
+import { GhostShader } from './shaders/GhostShader';
 
 const artImages = import.meta.glob('../assets/images/art/*.{png,jpg,jpeg,webp}', {
   eager: true,
@@ -35,12 +36,15 @@ const LAYER = {
 // Effect settings for the merged FX chain: *_LOGO applies outside the PSX marker's
 // rectangle, *_PSX inside it (see fx/byRect.js). Tweak the looks here.
 const C = (hex) => new THREE.Color(hex);
-export const CGA_LOGO = { colLight: C('#00a1ff'), colDark: C('#0000ff'), colWhite: C('#ffffff'), scale: 3, amount: 1.2 };
-export const CGA_PSX = { colLight: C('#ffffff'), colDark: C('#0000ff'), colWhite: C('#0000ff'), scale: 2, amount: 0.05 };
-export const TV_LOGO = { distortion: 0.1, distortion2: 0.2 };
-export const TV_PSX = { distortion: 0.1, distortion2: 0.02 };
-export const RGB_LOGO = { amount: 0.0035 };
-export const RGB_PSX = { amount: 0 }; // the psx chain never had RGB shift
+const CGA_LOGO = { colLight: C('#00a1ff'), colDark: C('#0000ff'), colWhite: C('#ffffff'), scale: 3, amount: 1.2 };
+const CGA_PSX = { colLight: C('#ffffff'), colDark: C('#0000ff'), colWhite: C('#0000ff'), scale: 2, amount: 0.095 };
+const TV_LOGO = { distortion: 0.1, distortion2: 0.2 };
+const TV_PSX = { distortion: 0.1, distortion2: 0.02 };
+const RGB_LOGO = { amount: 0.0035 };
+const RGB_PSX = { amount: 0 }; // the psx chain never had RGB shift
+const TRAIL_OUTSIDE = { trail: 1.0, tint: C('#ffffff') };
+const TRAIL_PSX = { trail: 0.9, tint: C('#0237f8') };
+// 37f802, 0237f8
 
 export default class MainScreen {
   constructor(options) {
@@ -201,7 +205,7 @@ export default class MainScreen {
     this.psxSize = size;
 
     const wireframeMaterial = new THREE.MeshBasicMaterial({
-      color: 0x0000ff, // White color for the wireframe
+      color: 0x0000ff,
       wireframe: true
     });
     this.psxModel.scene.traverse(function (child) {
@@ -325,14 +329,22 @@ export default class MainScreen {
 
   initLogoPsxFX() {
     // One chain for logo + PSX. byRect() makes each effect use the logo's values outside the
-    // PSX marker's rectangle and the PSX's inside it. No FXAA: it smears the thin PSX wireframe.
-    // Assumes logo and PSX never overlap on screen.
+    // PSX marker's rectangle and the PSX's inside it. Assumes logo and PSX never overlap on screen.
+    // Ghost trail (shaders/GhostShader.js): each frame is drawn over a faded copy of the previous
+    // one (savePass keeps it). Trail length and color are set per region in TRAIL_OUTSIDE / TRAIL_PSX.
+    // No FXAA: it smears the thin PSX wireframe.
     this.composer = new EffectComposer(this.renderer);
     this.composer.renderToScreen = false;
 
     this.badTVPass = new ShaderPass(byRect(BadTVShader, this.psxRect, TV_LOGO, TV_PSX));
     this.cgaPass = new ShaderPass(byRect(CGAShader, this.psxRect, CGA_LOGO, CGA_PSX));
     const rgbShiftPass = new ShaderPass(byRect(RGBShiftShader, this.psxRect, RGB_LOGO, RGB_PSX));
+
+    // Ghost trail: current image over a faded copy of the previous frame
+    const savePass = new SavePass();
+    const ghostPass = new ShaderPass(byRect(GhostShader, this.psxRect, TRAIL_OUTSIDE, TRAIL_PSX));
+    ghostPass.uniforms.rect.value = this.psxRect;
+    ghostPass.uniforms.tOld.value = savePass.renderTarget.texture;
 
     // ShaderPass clones its uniforms, so point each copy back at the live rectangle
     [this.badTVPass, this.cgaPass, rgbShiftPass].forEach(p => (p.uniforms.rect.value = this.psxRect));
@@ -342,11 +354,13 @@ export default class MainScreen {
 
     const bloom = new UnrealBloomPass(new THREE.Vector2(this.sizes.width, this.sizes.height), 0.26, 0.08, 0.0);
 
-    this.composer.addPass(new RenderPass(this.scene, this.camera));    
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(ghostPass);
     this.composer.addPass(this.badTVPass);
     this.composer.addPass(this.cgaPass);
+    this.composer.addPass(savePass);
     this.composer.addPass(rgbShiftPass);
-    this.composer.addPass(bloom);    
+    this.composer.addPass(bloom);
   }
 
   initSeraphGalleryFX(pr) {
