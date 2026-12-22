@@ -3,10 +3,12 @@ import { lenis } from './lenis';
 import imgLogo from '../assets/images/text.png';
 import modelPsx from '../assets/models/we2002model_centered.glb';
 import modelSeraph from '../assets/models/angel_marble_optimized_centered.glb';
-import { EffectComposer, FXAAShader, OutputPass, RenderPass, RGBShiftShader, ShaderPass, UnrealBloomPass } from 'three/examples/jsm/Addons.js';
+import { EffectComposer, OutputPass, RenderPass, RGBShiftShader, SavePass, ShaderPass, UnrealBloomPass } from 'three/examples/jsm/Addons.js';
+import { byRect } from './fx/byRect';
 import { loadGLB, loadTexture } from './loaders';
 import { CGAShader } from './fx/FxCGA';
 import { BadTVShader } from './shaders/BadTVShader';
+import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -15,6 +17,7 @@ import { SplitText } from 'gsap/SplitText';
 import asciiShader from '../scripts/shaders/ascii.frag';
 import fxSceneMixShader from '../scripts/shaders/fx.scene.mix.frag';
 import defaultVertex from '../scripts/shaders/default.vert';
+import { GhostShader } from './shaders/GhostShader';
 
 const artImages = import.meta.glob('../assets/images/art/*.{png,jpg,jpeg,webp}', {
   eager: true,
@@ -30,6 +33,19 @@ const LAYER = {
   SERAPH: 3,
   GALLERY: 4
 };
+
+// Effect settings for the merged FX chain: *_LOGO applies outside the PSX marker's
+// rectangle, *_PSX inside it (see fx/byRect.js). Tweak the looks here.
+const C = (hex) => new THREE.Color(hex);
+const CGA_LOGO = { colLight: C('#00a1ff'), colDark: C('#0000ff'), colWhite: C('#ffffff'), scale: 2, amount: 1.2 };
+const CGA_PSX = { colLight: C('#ffffff'), colDark: C('#0000ff'), colWhite: C('#0000ff'), scale: 2, amount: 0.095 };
+const TV_LOGO = { distortion: 0.1, distortion2: 0.05 };
+const TV_PSX = { distortion: 0.1, distortion2: 0.02 };
+const RGB_LOGO = { amount: 0.002 };
+const RGB_PSX = { amount: 0 }; // the psx chain never had RGB shift
+const TRAIL_OUTSIDE = { trail: 3, tint: C('#ffffff') };
+const TRAIL_PSX = { trail: 0.88, tint: C('#0237f8') };
+// 37f802, 0237f8
 
 export default class MainScreen {
   constructor(options) {
@@ -52,6 +68,7 @@ export default class MainScreen {
     this.psxModel = null;
     this.psxMixer = null;
     this.psxSize = null;
+    this.psxRect = new THREE.Vector4(); // empty until the model loads: everything uses the logo's values
 
     this.seraphModel = null;
     this.seraphSize = null;
@@ -189,7 +206,7 @@ export default class MainScreen {
     this.psxSize = size;
 
     const wireframeMaterial = new THREE.MeshBasicMaterial({
-      color: 0x0000ff, // White color for the wireframe
+      color: 0x0000ff,
       wireframe: true
     });
     this.psxModel.scene.traverse(function (child) {
@@ -220,6 +237,9 @@ export default class MainScreen {
 
     this.psxModel.scene.position.x = bounds.left - this.sizes.width / 2 + bounds.width / 2;
     this.psxModel.scene.position.y = (-bounds.top + this.sizes.height / 2 - bounds.height / 2);
+    // PSX marker in uv space (0..1, y up): the merged FX chain reads this every frame
+    const { width: W, height: H } = this.sizes;
+    this.psxRect.set(bounds.left / W, 1 - bounds.bottom / H, bounds.right / W, 1 - bounds.top / H);
 
   }
 
@@ -303,71 +323,63 @@ export default class MainScreen {
     // CGA and ASCII resolution uniforms stay in CSS px on purpose: they only use ratios,
     // and their look is tied to CSS width.
     const pr = this.renderer.getPixelRatio();
-    this.initLogoPsxFX(pr);
+    this.initLogoPsxFX();
     this.initSeraphGalleryFX(pr);
     this.initFinalFX();
   }
 
-  initLogoPsxFX(pr) {
+  initLogoPsxFX() {
+    // One chain for logo + PSX. byRect() makes each effect use the logo's values outside the
+    // PSX marker's rectangle and the PSX's inside it. Assumes logo and PSX never overlap on screen.
+    // Ghost trail (shaders/GhostShader.js): each frame is drawn over a faded copy of the previous
+    // one (savePass keeps it). Trail length and color are set per region in TRAIL_OUTSIDE / TRAIL_PSX.
+    // No FXAA: it smears the thin PSX wireframe.
     this.composer = new EffectComposer(this.renderer);
     this.composer.renderToScreen = false;
-    const renderPass = new RenderPass(this.scene, this.camera);
 
-    this.fxaaPass = new ShaderPass(FXAAShader);
-    this.fxaaPass.uniforms.resolution.value.set( 1 / (this.sizes.width * pr), 1 / (this.sizes.height * pr) );
-    this.fxaaPass.material.transparent = true;
+    this.badTVPass = new ShaderPass(byRect(BadTVShader, this.psxRect, TV_LOGO, TV_PSX));
+    this.cgaPass = new ShaderPass(byRect(CGAShader, this.psxRect, CGA_LOGO, CGA_PSX));
+    const rgbShiftPass = new ShaderPass(byRect(RGBShiftShader, this.psxRect, RGB_LOGO, RGB_PSX));
 
-    // Let's use it outside >:D
-    this.badTVPass = new ShaderPass(BadTVShader);
-    this.badTVPass.uniforms.distortion.value = 0.1;
-    this.badTVPass.uniforms.distortion2.value = 0.2; // 0.2 ok
+    // Ghost trail: current image over a faded copy of the previous frame
+    const savePass = new SavePass();
+    const ghostPass = new ShaderPass(byRect(GhostShader, this.psxRect, TRAIL_OUTSIDE, TRAIL_PSX));
+    ghostPass.uniforms.rect.value = this.psxRect;
+    ghostPass.uniforms.tOld.value = savePass.renderTarget.texture;
+
+    // ShaderPass clones its uniforms, so point each copy back at the live rectangle
+    [this.badTVPass, this.cgaPass, rgbShiftPass].forEach(p => (p.uniforms.rect.value = this.psxRect));
+
     this.badTVPass.uniforms.rollSpeed.value = 0; // 0.99 and remove -time2 in the shader
+    this.cgaPass.uniforms.resolution.value.set(this.sizes.width, this.sizes.height);
 
-    this.cgaPass = new ShaderPass(CGAShader);
-    this.cgaPass.uniforms.resolution.value.set(this.sizes.width, this.sizes.height)
-    this.cgaPass.uniforms.colDark.value = new THREE.Color('#0000ff');
-    this.cgaPass.uniforms.colLight.value = new THREE.Color('#00a1ff');
-    this.cgaPass.uniforms.amount.value   = 1.2; // have fun here :))
-    this.cgaPass.uniforms.scale.value    = 3; // 1.5 for mobile
+    const bloom = new UnrealBloomPass(new THREE.Vector2(this.sizes.width, this.sizes.height), 0.12, 0.0, 0.0);
 
-    const rgbShiftPass = new ShaderPass(RGBShiftShader);
-    rgbShiftPass.uniforms.amount.value = 0.0035;
-    rgbShiftPass.enabled = true;
-
-    const bloom = new UnrealBloomPass(new THREE.Vector2(this.sizes.width, this.sizes.height), 0.2, 0.0, 0.0 );
-
-    this.composer.addPass(renderPass);
-    this.composer.addPass(this.fxaaPass);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(ghostPass);
     this.composer.addPass(this.badTVPass);
     this.composer.addPass(this.cgaPass);
+    this.composer.addPass(savePass);
     this.composer.addPass(rgbShiftPass);
     this.composer.addPass(bloom);
 
-    this.composer2 = new EffectComposer(this.renderer);
-    this.composer2.renderToScreen = false;
+    // const gui = new GUI();
+    // const bloomFolder = gui.addFolder('UnrealBloomPass');
+    // bloomFolder.add(bloom, 'strength', 0, 3, 0.01);
+    // bloomFolder.add(bloom, 'radius', 0, 1, 0.01);
+    // bloomFolder.add(bloom, 'threshold', 0, 1.5, 0.01);
 
-    this.cgaPass2 = new ShaderPass(CGAShader);
-    this.cgaPass2.uniforms.resolution.value.set(this.sizes.width, this.sizes.height)
-    this.cgaPass2.uniforms.colDark.value = new THREE.Color('#0000ff');
-    this.cgaPass2.uniforms.colLight.value = new THREE.Color('#ffffff');
-    this.cgaPass2.uniforms.colWhite.value = new THREE.Color('#0000ff');
-    this.cgaPass2.uniforms.amount.value   = 0.05; // have fun here :))
-    this.cgaPass2.uniforms.scale.value    = 2; // 1.5 for mobile
-    this.badTVPass2 = new ShaderPass(BadTVShader);
-    this.badTVPass2.uniforms.distortion.value = 0.1;
-    this.badTVPass2.uniforms.distortion2.value = 0.02;
-    this.badTVPass2.uniforms.rollSpeed.value = 0;
-    const bloom2 = new UnrealBloomPass(new THREE.Vector2(this.sizes.width, this.sizes.height), 0.32, 0.15, 0.0 );
-    this.composer2.addPass(renderPass);
-
-    // Note: If you add a FXAA pass, you can get a ghosty-glitched FX
-    this.composer2.addPass(this.badTVPass2);
-    this.composer2.addPass(this.cgaPass2);
-    this.composer2.addPass(bloom2)
+    // const toneFolder = gui.addFolder('Tone Mapping');
+    // toneFolder.add(this.renderer, 'toneMappingExposure', 0.1, 2.5, 0.01);
   }
 
   initSeraphGalleryFX(pr) {
     const renderPass = new RenderPass(this.scene, this.camera);
+    const depthRT = () => new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
+      type: THREE.HalfFloatType,
+      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
+    });
+
     this.asciiFxMaterial = new THREE.ShaderMaterial({
       uniforms: {
         u_time: { value: 0 },
@@ -380,21 +392,14 @@ export default class MainScreen {
     });
     this.asciiFxPass = new ShaderPass(this.asciiFxMaterial, 'u_texture');
 
-    this.asciiFxComposer = new EffectComposer(this.renderer);
+    this.asciiFxComposer = new EffectComposer(this.renderer, depthRT());
     this.asciiFxComposer.renderToScreen = false;
     this.asciiFxComposer.addPass(renderPass);
     this.asciiFxComposer.addPass(this.asciiFxPass);
 
-    this.galleryComposer = new EffectComposer(this.renderer);
+    this.galleryComposer = new EffectComposer(this.renderer, depthRT());
     this.galleryComposer.renderToScreen = false;
     this.galleryComposer.addPass(new RenderPass(this.scene, this.camera));
-
-    this.asciiDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
-      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
-    });
-    this.galleryDepthRT = new THREE.WebGLRenderTarget(this.sizes.width * pr, this.sizes.height * pr, {
-      depthTexture: new THREE.DepthTexture(this.sizes.width * pr, this.sizes.height * pr)
-    });
   }
 
   initFinalFX() {
@@ -402,7 +407,6 @@ export default class MainScreen {
       new THREE.ShaderMaterial({
         uniforms: {
           fxTexture: { value: null },
-          fxTexture2: { value: null },
           asciiFxColor: { value: null },
           asciiFxDepth: { value: null },
           galleryColor: { value: null },
@@ -443,21 +447,21 @@ export default class MainScreen {
     const pr = this.renderer.getPixelRatio();
 
     [
-      this.composer, this.composer2,
+      this.composer,
       this.asciiFxComposer, this.galleryComposer,
       this.finalComposer
     ].forEach(c => c.setSize(w, h));
 
-    [this.asciiDepthRT, this.galleryDepthRT].forEach(rt => {
-      rt.setSize(w * pr, h * pr);
-      rt.depthTexture.image.width = w * pr;
-      rt.depthTexture.image.height = h * pr;
+    // composer.setSize (above) resizes color buffers but not depth textures (RenderTarget.setSize skips them)
+    [this.asciiFxComposer, this.galleryComposer].forEach(c => {
+      [c.renderTarget1, c.renderTarget2].forEach(rt => {
+        rt.depthTexture.image.width = w * pr;
+        rt.depthTexture.image.height = h * pr;
+      });
     });
 
-    this.fxaaPass.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
     this.asciiFxMaterial.uniforms.u_resolution.value.set(w, h, 1, 1);
     this.cgaPass.uniforms.resolution.value.set(w, h);
-    this.cgaPass2.uniforms.resolution.value.set(w, h);
 
     // Ensure layout has settled before reading bounds
     window.requestAnimationFrame(() => {
@@ -478,14 +482,11 @@ export default class MainScreen {
     this.gallery.rotation.y = t * 0.05;
 
     this.badTVPass.uniforms.time.value = t * 0.05;
-    this.badTVPass2.uniforms.time.value = t * 0.05;
     this.asciiFxMaterial.uniforms.u_time.value = t;
 
     this.camera.layers.set(LAYER.LOGO);
+    this.camera.layers.enable(LAYER.PSX);
     this.composer.render();
-
-    this.camera.layers.set(LAYER.PSX);
-    this.composer2.render();
 
     this.camera.layers.set(LAYER.SERAPH);
     this.asciiFxComposer.render();
@@ -493,22 +494,11 @@ export default class MainScreen {
     this.camera.layers.set(LAYER.GALLERY);
     this.galleryComposer.render();
 
-    this.camera.layers.set(LAYER.SERAPH);
-    this.renderer.setRenderTarget(this.asciiDepthRT);
-    this.renderer.clear()
-    this.renderer.render(this.scene, this.camera);
-
-    this.camera.layers.set(LAYER.GALLERY);
-    this.renderer.setRenderTarget(this.galleryDepthRT);
-    this.renderer.clear()
-    this.renderer.render(this.scene, this.camera);
-
     this.mixPass.uniforms.fxTexture.value = this.composer.readBuffer.texture; // result of FX chain
-    this.mixPass.uniforms.fxTexture2.value = this.composer2.readBuffer.texture;
     this.mixPass.uniforms.asciiFxColor.value = this.asciiFxComposer.readBuffer.texture;
-    this.mixPass.uniforms.asciiFxDepth.value = this.asciiDepthRT.depthTexture;
+    this.mixPass.uniforms.asciiFxDepth.value = this.asciiFxComposer.writeBuffer.depthTexture;
     this.mixPass.uniforms.galleryColor.value = this.galleryComposer.readBuffer.texture;
-    this.mixPass.uniforms.galleryDepth.value = this.galleryDepthRT.depthTexture;
+    this.mixPass.uniforms.galleryDepth.value = this.galleryComposer.readBuffer.depthTexture;
 
     this.finalComposer.render();
   }
