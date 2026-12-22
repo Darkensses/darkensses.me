@@ -8,6 +8,7 @@ import { byRect } from './fx/byRect';
 import { loadGLB, loadTexture } from './loaders';
 import { CGAShader } from './fx/FxCGA';
 import { BadTVShader } from './shaders/BadTVShader';
+import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -36,14 +37,14 @@ const LAYER = {
 // Effect settings for the merged FX chain: *_LOGO applies outside the PSX marker's
 // rectangle, *_PSX inside it (see fx/byRect.js). Tweak the looks here.
 const C = (hex) => new THREE.Color(hex);
-const CGA_LOGO = { colLight: C('#00a1ff'), colDark: C('#0000ff'), colWhite: C('#ffffff'), scale: 3, amount: 1.2 };
+const CGA_LOGO = { colLight: C('#00a1ff'), colDark: C('#0000ff'), colWhite: C('#ffffff'), scale: 2, amount: 1.2 };
 const CGA_PSX = { colLight: C('#ffffff'), colDark: C('#0000ff'), colWhite: C('#0000ff'), scale: 2, amount: 0.095 };
-const TV_LOGO = { distortion: 0.1, distortion2: 0.2 };
+const TV_LOGO = { distortion: 0.1, distortion2: 0.05 };
 const TV_PSX = { distortion: 0.1, distortion2: 0.02 };
-const RGB_LOGO = { amount: 0.0035 };
+const RGB_LOGO = { amount: 0.002 };
 const RGB_PSX = { amount: 0 }; // the psx chain never had RGB shift
-const TRAIL_OUTSIDE = { trail: 1.0, tint: C('#ffffff') };
-const TRAIL_PSX = { trail: 0.9, tint: C('#0237f8') };
+const TRAIL_OUTSIDE = { trail: 3, tint: C('#ffffff') };
+const TRAIL_PSX = { trail: 0.88, tint: C('#0237f8') };
 // 37f802, 0237f8
 
 export default class MainScreen {
@@ -352,7 +353,7 @@ export default class MainScreen {
     this.badTVPass.uniforms.rollSpeed.value = 0; // 0.99 and remove -time2 in the shader
     this.cgaPass.uniforms.resolution.value.set(this.sizes.width, this.sizes.height);
 
-    const bloom = new UnrealBloomPass(new THREE.Vector2(this.sizes.width, this.sizes.height), 0.26, 0.08, 0.0);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(this.sizes.width, this.sizes.height), 0.12, 0.0, 0.0);
 
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(ghostPass);
@@ -361,6 +362,15 @@ export default class MainScreen {
     this.composer.addPass(savePass);
     this.composer.addPass(rgbShiftPass);
     this.composer.addPass(bloom);
+
+    // const gui = new GUI();
+    // const bloomFolder = gui.addFolder('UnrealBloomPass');
+    // bloomFolder.add(bloom, 'strength', 0, 3, 0.01);
+    // bloomFolder.add(bloom, 'radius', 0, 1, 0.01);
+    // bloomFolder.add(bloom, 'threshold', 0, 1.5, 0.01);
+
+    // const toneFolder = gui.addFolder('Tone Mapping');
+    // toneFolder.add(this.renderer, 'toneMappingExposure', 0.1, 2.5, 0.01);
   }
 
   initSeraphGalleryFX(pr) {
